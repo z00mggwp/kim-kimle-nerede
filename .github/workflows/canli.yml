@@ -10,4 +10,4 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm i --no-save playwright-core && sleep 100 && node canli.mjs
+      - run: npm i --no-save playwright-core && sleep 5 && node canli.mjs

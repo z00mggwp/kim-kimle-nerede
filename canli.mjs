@@ -29,7 +29,7 @@ const t0 = Date.now();
 await a.goto(URL_); await a.fill('#ad', 'Deniz'); await a.click('text=Oda kur');
 const kod = await a.textContent('.kod');
 await b.goto(URL_ + '?oda=' + kod); await b.fill('#ad', 'Ece'); await b.click('text=Odaya katıl');
-await a.waitForSelector('text=Oyuncular (2)');
+await a.waitForSelector('text=Oyuncular · 2');
 console.log('katilim ms', Date.now() - t0);
 await a.click('text=Başlat');
 const t1 = Date.now();
