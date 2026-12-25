@@ -1,20 +1,22 @@
 // Oda bağlantısı: mesajlar ortak bir MQTT aktarıcısından, oda koduyla şifrelenerek geçer.
 import { baglan } from './mqtt.js';
 
+// Hepsine birden bağlanılır: bir ağ birini engelliyorsa diğerleri yeter.
+// İlki 443 numaralı (normal https) kapıdadır; kısıtlı ağlardan da geçer.
 export const AKTARICILAR = [
+  'wss://mqtt.eclipseprojects.io/mqtt',
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt',
 ];
 const HARFLER = 'ABCDEFGHJKLMNPRSTUVYZ23456789';
 
-/** İlk karakter aktarıcıyı, kalan beşi odayı belirler. */
-export function kodUret(aktarici = 0) {
-  const r = crypto.getRandomValues(new Uint8Array(5));
-  return String(aktarici + 1) + [...r].map((x) => HARFLER[x % HARFLER.length]).join('');
+export function kodUret() {
+  const r = crypto.getRandomValues(new Uint8Array(6));
+  return [...r].map((x) => HARFLER[x % HARFLER.length]).join('');
 }
 
 export function kodGecerli(kod) {
-  return new RegExp(`^[1-${AKTARICILAR.length}][${HARFLER}]{5}$`).test(kod);
+  return new RegExp(`^[${HARFLER}]{6}$`).test(kod);
 }
 
 async function ozet(metin) {
@@ -28,23 +30,35 @@ export async function odayaBaglan(kod, { kurucuMu, mesaj, durum }) {
   const dinle = `${kok}/${kurucuMu ? 'kurucuya' : 'oyunculara'}`;
   const hedef = `${kok}/${kurucuMu ? 'oyunculara' : 'kurucuya'}`;
 
-  // Yalnızca yerel denemelerde başka bir aktarıcı gösterilebilir.
+  // Yalnızca yerel denemelerde başka aktarıcılar gösterilebilir.
   const yerel = ['localhost', '127.0.0.1'].includes(location.hostname);
-  const adres = (yerel && new URLSearchParams(location.search).get('aktarici')) || AKTARICILAR[kod[0] - 1];
+  const deneme = yerel ? new URLSearchParams(location.search).getAll('aktarici') : [];
 
-  const bag = baglan({
-    adres,
-    konu: dinle,
-    durum,
-    async mesaj({ veri }) {
-      try {
-        const acik = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: veri.slice(0, 12) }, anahtar, veri.slice(12));
-        mesaj(JSON.parse(new TextDecoder().decode(acik)));
-      } catch {
-        // Bozuk ya da başkasına ait mesaj: yok say.
-      }
-    },
-  });
+  // Aynı mesaj birkaç aktarıcıdan gelebilir; rastgele başlangıç değeri onu tanıtır.
+  const gorulen = new Set();
+  async function coz({ veri }) {
+    const iz = veri.slice(0, 12).join();
+    if (gorulen.has(iz)) return;
+    gorulen.add(iz);
+    if (gorulen.size > 500) gorulen.delete(gorulen.values().next().value);
+    try {
+      const acik = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: veri.slice(0, 12) }, anahtar, veri.slice(12));
+      mesaj(JSON.parse(new TextDecoder().decode(acik)));
+    } catch {
+      // Bozuk ya da başkasına ait mesaj: yok say.
+    }
+  }
+
+  const baglar = [];
+  for (const adres of deneme.length ? deneme : AKTARICILAR) {
+    baglar.push(baglan({
+      adres,
+      konu: dinle,
+      mesaj: coz,
+      // Her yeni bağlantı bildirilir; "koptu" ancak hiçbiri kalmayınca.
+      durum: (ok) => durum(ok || baglar.some((b) => b.hazirMi())),
+    }));
+  }
 
   return {
     async gonder(nesne) {
@@ -55,8 +69,9 @@ export async function odayaBaglan(kod, { kurucuMu, mesaj, durum }) {
       const veri = new Uint8Array(12 + sifreli.length);
       veri.set(iv);
       veri.set(sifreli, 12);
-      bag.yayinla(hedef, veri);
+      for (const b of baglar) b.yayinla(hedef, veri);
     },
-    kapat: () => bag.kapat(),
+    yenile: () => baglar.forEach((b) => b.yenile()),
+    kapat: () => baglar.forEach((b) => b.kapat()),
   };
 }

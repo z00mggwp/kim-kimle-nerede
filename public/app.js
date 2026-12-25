@@ -1,12 +1,13 @@
 import * as O from './game.js';
 import { HAZIR } from './kelimeler.js';
-import { AKTARICILAR, kodUret, kodGecerli, odayaBaglan } from './ag.js';
+import { kodUret, kodGecerli, odayaBaglan } from './ag.js';
 
 const $ = (s) => document.querySelector(s);
 const ekran = $('#ekran');
 
 // Her sekme ayrı bir oyuncu; sayfa yenilenince aynı oyuncu olarak döner.
-const ben = sessionStorage.kknBen || (sessionStorage.kknBen = crypto.randomUUID());
+const yeniKimlik = () => [...crypto.getRandomValues(new Uint8Array(16))].map((x) => x.toString(16).padStart(2, '0')).join('');
+const ben = sessionStorage.kknBen || (sessionStorage.kknBen = yeniKimlik());
 
 let ag = null;
 let kod = '';
@@ -14,6 +15,7 @@ let oda = null; // yalnızca kurucuda: gerçek durum
 let hal = null; // herkeste: ekranda gösterilen durum
 let ad = localStorage.kknAd || '';
 let bagli = false;
+let kopukBeri = 0;
 let bekleyen = null; // kurucu onaylayana kadar tekrar gönderilen istek
 let sonSes = 0;
 let sayac = null;
@@ -87,8 +89,17 @@ function onaylandi(m) {
   return hal.asama !== 'oylama' || hal.oyVerenler.includes(ben);
 }
 
+function baglantiYazisi() {
+  const uzun = !bagli && Date.now() - kopukBeri > 12000;
+  $('#baglanti').hidden = bagli || Date.now() - kopukBeri < 3000;
+  $('#baglanti').textContent = uzun
+    ? 'Bağlanılamıyor. İnterneti kontrol et; Wi-Fi’den mobil veriye (ya da tersine) geçip dene.'
+    : 'Bağlantı kuruluyor…';
+}
+
 function nabiz() {
   if (!ag) return;
+  baglantiYazisi();
   if (kurucuMu()) {
     ag.gonder({ t: 'hal', hal });
     return;
@@ -108,12 +119,15 @@ async function odayaGir(yeniKod, yeniOda) {
   uyeydim = false;
   sonSes = Date.now();
   history.replaceState(null, '', adresOlustur(kod));
+  bagli = false;
+  kopukBeri = Date.now();
   ag = await odayaBaglan(kod, {
     kurucuMu: kurucuMu(),
     mesaj: kurucuMu() ? kurucuyaGelen : oyuncuyaGelen,
     durum(ok) {
+      if (!ok && bagli) kopukBeri = Date.now();
       bagli = ok;
-      $('#baglanti').hidden = ok;
+      if (ok) $('#baglanti').hidden = true;
       if (ok && !kurucuMu()) ag?.gonder({ t: 'katil', id: ben, ad });
       if (ok && kurucuMu()) ag?.gonder({ t: 'hal', hal });
     },
@@ -182,10 +196,10 @@ function girisEkrani() {
     localStorage.kknAd = ad;
     return true;
   };
-  const kur = async () => {
+  const kur = () => {
     if (!adAl()) return;
     hata.textContent = 'Oda kuruluyor…';
-    odayaGir(kodUret(await aktariciSec()), O.odaKur(ben, ad));
+    odayaGir(kodUret(), O.odaKur(ben, ad));
   };
   const gir = () => {
     if (!adAl()) return;
@@ -207,21 +221,6 @@ function girisEkrani() {
       hata,
     ),
   ];
-}
-
-/** Ulaşılabilen ilk aktarıcıyı seçer. */
-async function aktariciSec() {
-  if (['localhost', '127.0.0.1'].includes(location.hostname)) return 0;
-  for (let i = 0; i < AKTARICILAR.length; i++) {
-    const oldu = await new Promise((bitti) => {
-      const ws = new WebSocket(AKTARICILAR[i], 'mqtt');
-      const zaman = setTimeout(() => { ws.close(); bitti(false); }, 4000);
-      ws.onopen = () => { clearTimeout(zaman); ws.close(); bitti(true); };
-      ws.onerror = () => { clearTimeout(zaman); bitti(false); };
-    });
-    if (oldu) return i;
-  }
-  return 0;
 }
 
 function baglaniyor(yazi) {
@@ -376,6 +375,14 @@ function sonuc() {
 }
 
 // ---- Açılış ----
+
+// Paylaşmak için başka uygulamaya geçip dönünce bağlantıyı baştan kur.
+let gizlendi = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) gizlendi = Date.now();
+  else if (ag && gizlendi && Date.now() - gizlendi > 3000) ag.yenile();
+});
+window.addEventListener('online', () => ag?.yenile());
 
 const kayit = JSON.parse(sessionStorage.kknOda || 'null');
 const istenen = (new URLSearchParams(location.search).get('oda') || '').toUpperCase();

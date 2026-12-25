@@ -18,7 +18,7 @@ Kurucunun sayfayı açık tutması gerekir; oyun onun telefonunda döner.
 
 ## Nasıl çalışıyor
 
-Kendi sunucusu yok. Site düz HTML/CSS/JavaScript; hiçbir kütüphaneye bağlı değil ve derleme adımı yok. Telefonlar arasındaki mesajlar herkese açık bir MQTT aktarıcısından (EMQX, ulaşılamazsa HiveMQ) geçer ve oda kodundan türetilen anahtarla şifrelenir.
+Kendi sunucusu yok. Site düz HTML/CSS/JavaScript; hiçbir kütüphaneye bağlı değil ve derleme adımı yok. Telefonlar arasındaki mesajlar herkese açık MQTT aktarıcılarından (Eclipse, EMQX ve HiveMQ; hepsine birden bağlanılır, biri yetişirse olur) geçer ve oda kodundan türetilen anahtarla şifrelenir.
 
 Bu, arkadaş arasında bir parti oyunu için yeterli bir korumadır, gizli bilgi için değil: oda kodunu bilen herkes odayı okuyabilir. Oyuna gerçek adres, telefon ya da parola yazmayın.
 

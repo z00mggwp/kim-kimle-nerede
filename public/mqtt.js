@@ -56,25 +56,58 @@ export function yayinCoz({ bayrak, govde }) {
   return { konu: oku.decode(govde.slice(2, 2 + k)), veri: govde.slice(2 + k + atla) };
 }
 
-/** Koparsa kendiliğinden yeniden bağlanır. */
-export function baglan({ adres, konu, mesaj, durum }) {
+/**
+ * Koparsa kendiliğinden yeniden bağlanır. Telefon arka plandan dönünce bağlantı
+ * kapanmış gibi görünmeden ölebildiği için sessiz kalan soket de yenilenir.
+ */
+export function baglan({ adres, konu, mesaj, durum, WS = globalThis.WebSocket, sureler = {} }) {
+  const { nabiz = 10000, sessizlik = 25000, acilis = 8000, bekle = 1500 } = sureler;
   let ws;
-  let ping;
+  let sayac;
   let bekleme;
-  let zaman;
   let kapali = false;
   let hazir = false;
 
+  function birak() {
+    clearInterval(sayac);
+    clearTimeout(bekleme);
+    hazir = false;
+    if (!ws) return;
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    ws.close();
+    ws = null;
+  }
+
+  function koptu() {
+    birak();
+    if (kapali) return;
+    durum(false);
+    bekleme = setTimeout(ac, bekle);
+  }
+
   function ac() {
+    birak();
     let kalan = new Uint8Array(0);
-    ws = new WebSocket(adres, 'mqtt');
+    let sonSes = Date.now();
+    const basla = sonSes;
+    try {
+      ws = new WS(adres, 'mqtt');
+    } catch {
+      koptu();
+      return;
+    }
     ws.binaryType = 'arraybuffer';
-    zaman = setTimeout(() => ws.close(), 8000);
+    sayac = setInterval(() => {
+      const gecen = Date.now() - (hazir ? sonSes : basla);
+      if (gecen > (hazir ? sessizlik : acilis)) koptu();
+      else if (hazir && ws.readyState === 1) ws.send(PING);
+    }, Math.min(nabiz, acilis));
     ws.onopen = () => {
       const kimlik = 'kkn' + Math.random().toString(36).slice(2, 12);
       ws.send(baglanPaketi(kimlik));
     };
     ws.onmessage = (e) => {
+      sonSes = Date.now();
       const gelen = new Uint8Array(e.data);
       const tampon = new Uint8Array(kalan.length + gelen.length);
       tampon.set(kalan);
@@ -84,32 +117,27 @@ export function baglan({ adres, konu, mesaj, durum }) {
       for (const p of sonuc.paketler) {
         if (p.tip === 2 && p.govde[1] === 0) ws.send(abonePaketi(konu));
         else if (p.tip === 9) {
-          clearTimeout(zaman);
           hazir = true;
-          ping = setInterval(() => ws.send(PING), 20000);
           durum(true);
         } else if (p.tip === 3) mesaj(yayinCoz(p));
       }
     };
-    ws.onclose = () => {
-      clearTimeout(zaman);
-      clearInterval(ping);
-      hazir = false;
-      if (kapali) return;
-      durum(false);
-      bekleme = setTimeout(ac, 1500);
-    };
+    ws.onerror = koptu;
+    ws.onclose = koptu;
   }
   ac();
 
   return {
+    hazirMi: () => hazir,
     yayinla(k, veri) {
       if (hazir && ws.readyState === 1) ws.send(yayinPaketi(k, veri));
     },
+    yenile() {
+      if (!kapali) ac();
+    },
     kapat() {
       kapali = true;
-      clearTimeout(bekleme);
-      ws.close();
+      birak();
     },
   };
 }
