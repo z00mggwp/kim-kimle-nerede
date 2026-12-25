@@ -1,0 +1,12 @@
+{
+  "name": "kim-kimle-nerede",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Online Kim Kimle Nerede Ne Zaman Nasıl oyunu",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "start": "node sunucu.js"
+  }
+}
