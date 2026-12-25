@@ -1,0 +1,13 @@
+name: canli deneme
+on:
+  push:
+    branches: [canli-deneme]
+jobs:
+  canli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm i --no-save playwright-core && sleep 100 && node canli.mjs
