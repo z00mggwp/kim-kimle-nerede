@@ -10,9 +10,17 @@ Hani şu herkesin gizlice bir şeyler yazdığı, sonunda “Muhtar, bir keçiyl
 
 1. Adını yaz, **Oda kur**.
 2. Davet bağlantısını ya da 6 karakterlik oda kodunu arkadaşlarına gönder (2–12 kişi).
-3. Herkes kimseye göstermeden yazar: kim, kimle, nerede, ne zaman, nasıl, ne yapmış. İstersen “kim görmüş, ne demiş” de eklenir. Aklına bir şey gelmezse 🎲.
-4. Cevaplar karışır, hikâyeler tek tek açılır.
-5. En komiğine oy verin. O hikâyeye parça yazan herkes, gelen her oy için 1 puan alır.
+3. Kurucu modu seçip başlatır. Herkes kimseye göstermeden **tek tek** yazar: kim, kimle, nerede, ne zaman, nasıl, ne yapmış. İstersen “kim görmüş, ne demiş” de eklenir.
+4. “Kimle” ve “nerede” ekleri kendiliğinden gelir: *keçi → keçiyle*, *hamam → hamamda*.
+5. Cevaplar karışır, hikâyeler tek tek açılır.
+6. En komiğine oy verin. O hikâyeye parça yazan herkes, gelen her oy için 1 puan alır.
+
+| Mod | Kural |
+|---|---|
+| 📜 Klasik | Acele yok, 🎲 ile rastgele cevap da var |
+| ⚡ Yıldırım | Her soruya 15 saniye |
+| 🔤 Tek harf | Her cevap o turun harfiyle başlar |
+| 🃏 Kart çek | Yazmak yok, üç karttan birini seç |
 
 Kurucunun sayfayı açık tutması gerekir; oyun onun telefonunda döner.
 

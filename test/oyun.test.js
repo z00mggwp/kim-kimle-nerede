@@ -5,11 +5,20 @@ import { HAZIR } from '../public/kelimeler.js';
 
 const cevap = (ad, ek = false) => Object.fromEntries(O.sorular(ek).map((s) => [s.id, `${ad}-${s.id}`]));
 
-function odaHazirla(n) {
+function odaHazirla(n, secim) {
   const oda = O.odaKur('p0', 'Ali');
   for (let i = 1; i < n; i++) O.katil(oda, `p${i}`, `Oyuncu ${i}`);
-  O.baslat(oda);
+  O.baslat(oda, secim);
   return oda;
+}
+
+const yaz = (oda, id, metin) => O.cevapVer(oda, id, oda.tur, oda.adim, metin);
+
+function hepsiniYaz(oda) {
+  while (oda.asama === 'yazma') {
+    const adim = oda.adim;
+    for (const o of [...oda.oyuncular]) if (oda.adim === adim) yaz(oda, o.id, `${o.id}-${adim}`);
+  }
 }
 
 test('her cevap tam bir kez kullanılır, parçalar farklı kişilerden gelir', () => {
@@ -29,13 +38,18 @@ test('her cevap tam bir kez kullanılır, parçalar farklı kişilerden gelir', 
   }
 });
 
-test('herkes yazınca okumaya, sonra oylamaya ve sonuca geçilir', () => {
+test('sorular tek tek gelir; sonra okuma, oylama ve sonuç', () => {
   const oda = odaHazirla(3);
-  assert.equal(O.cevapVer(oda, 'p0', 1, cevap('a')), true);
-  assert.equal(O.gorunum(oda).cumleler.length, 0);
-  assert.equal(JSON.stringify(O.gorunum(oda)).includes('a-kim'), false, 'cevaplar sızmamalı');
-  O.cevapVer(oda, 'p1', 1, cevap('b'));
-  O.cevapVer(oda, 'p2', 1, cevap('c'));
+  assert.equal(yaz(oda, 'p0', 'gizli-söz'), true);
+  assert.deepEqual(O.gorunum(oda).yazanlar, ['p0']);
+  assert.equal(JSON.stringify(O.gorunum(oda)).includes('gizli-söz'), false, 'cevaplar sızmamalı');
+  yaz(oda, 'p1', 'b');
+  assert.equal(oda.adim, 0);
+  yaz(oda, 'p2', 'c');
+  assert.equal(oda.adim, 1);
+  assert.deepEqual(O.gorunum(oda).yazanlar, []);
+  assert.equal(O.cevapVer(oda, 'p0', 1, 0, 'geç kalan'), false);
+  hepsiniYaz(oda);
   assert.equal(oda.asama, 'okuma');
   assert.equal(O.gorunum(oda).cumleler.length, 1, 'açılmamış hikâye gönderilmez');
   O.sonraki(oda);
@@ -52,18 +66,40 @@ test('herkes yazınca okumaya, sonra oylamaya ve sonuca geçilir', () => {
 
 test('boş, eski turdan ya da yabancıdan gelen cevap ve oy reddedilir', () => {
   const oda = odaHazirla(2);
-  assert.equal(O.cevapVer(oda, 'p0', 1, { ...cevap('a'), nerede: '   ' }), false);
-  assert.equal(O.cevapVer(oda, 'p0', 7, cevap('a')), false);
-  assert.equal(O.cevapVer(oda, 'yabanci', 1, cevap('a')), false);
+  assert.equal(yaz(oda, 'p0', '   '), false);
+  assert.equal(O.cevapVer(oda, 'p0', 7, 0, 'a'), false);
+  assert.equal(yaz(oda, 'yabanci', 'a'), false);
   assert.equal(O.oyVer(oda, 'p0', 1, 0), false);
 });
 
-test('bekleten oyuncu çıkarılınca tur tıkanmaz', () => {
+test('bekleten oyuncu çıkarılınca ya da atlanınca tur tıkanmaz', () => {
   const oda = odaHazirla(3);
-  O.cevapVer(oda, 'p0', 1, cevap('a'));
-  O.cevapVer(oda, 'p1', 1, cevap('b'));
+  yaz(oda, 'p0', 'a');
+  yaz(oda, 'p1', 'b');
   O.cikar(oda, 'p2');
-  assert.equal(oda.asama, 'okuma');
+  assert.equal(oda.adim, 1);
+  while (oda.asama === 'yazma') O.adimiGec(oda);
+  assert.equal(oda.cumleler.length, 2);
+  assert.ok(oda.cumleler.flat().every((p) => p.metin));
+});
+
+test('tek harf modu başka harfi kabul etmez, boşları harfe uygun doldurur', () => {
+  const oda = odaHazirla(2, { mod: 'harf' });
+  assert.ok(O.HARFLER.includes(oda.harf));
+  const yanlis = oda.harf === 'Z' ? 'a' : 'zz';
+  assert.equal(yaz(oda, 'p0', yanlis), false);
+  assert.equal(yaz(oda, 'p0', oda.harf.toLocaleLowerCase('tr') + 'xx'), true);
+  assert.equal(O.harfUyar('"istanbul', 'İ'), true);
+});
+
+test('Türkçe ekler: yoksa eklenir, varsa dokunulmaz', () => {
+  const nerede = { hamam: 'hamamda', park: 'parkta', 'iş yeri': 'iş yerinde', 'düğün salonu': 'düğün salonunda', oda: 'odada', Ankara: 'Ankara’da', ev: 'evde', hamamda: 'hamamda', 'buzdolabının içinde': 'buzdolabının içinde', 'pazar yeri': 'pazar yerinde', kapı: 'kapıda' };
+  for (const [a, b] of Object.entries(nerede)) assert.equal(O.ekle('nerede', a), b, a);
+  const kimle = { keçi: 'keçiyle', muhtar: 'muhtarla', Ayşe: 'Ayşe’yle', 'bir deve': 'bir deveyle', 'bir keçiyle': 'bir keçiyle', 'muhtar ile': 'muhtar ile', kola: 'kolayla', kaynanasıyla: 'kaynanasıyla' };
+  for (const [a, b] of Object.entries(kimle)) assert.equal(O.ekle('kimle', a), b, a);
+  assert.equal(O.ekle('kim', 'keçi'), 'keçi');
+  // Hazır cevaplara ikinci bir ek binmemeli.
+  for (const id of ['kimle', 'nerede']) for (const x of HAZIR[id]) assert.equal(O.ekle(id, x), x, x);
 });
 
 test('ek sorular, ad ve oyuncu sınırı, büyük harf', () => {
@@ -74,4 +110,9 @@ test('ek sorular, ad ve oyuncu sınırı, büyük harf', () => {
   assert.equal(O.sorular(true).length, 8);
   assert.equal(O.duzYazi([{ metin: 'işçi' }]), 'İşçi');
   for (const s of O.sorular(true)) assert.ok(HAZIR[s.id].length >= 8, s.id);
+});
+
+test('tek harf modunda her soru ve harf için hazır cevap var', () => {
+  for (const s of O.sorular(true))
+    for (const h of O.HARFLER) assert.ok(HAZIR[s.id].some((x) => O.harfUyar(x, h)), `${s.id} ${h}`);
 });

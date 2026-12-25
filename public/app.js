@@ -1,5 +1,4 @@
 import * as O from './game.js';
-import { HAZIR } from './kelimeler.js';
 import { kodUret, kodGecerli, odayaBaglan } from './ag.js';
 
 const $ = (s) => document.querySelector(s);
@@ -28,7 +27,7 @@ function el(etiket, ozellik = {}, ...cocuklar) {
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v);
   }
-  e.append(...cocuklar.flat().filter((c) => c != null && c !== false));
+  e.append(...cocuklar.flat(Infinity).filter((c) => c != null && c !== false));
   return e;
 }
 
@@ -54,7 +53,7 @@ function kurucuyaGelen(m) {
   if (!m || typeof m.id !== 'string' || m.id === ben) return;
   let oldu = false;
   if (m.t === 'katil') oldu = O.katil(oda, m.id, m.ad);
-  else if (m.t === 'cevap') oldu = O.cevapVer(oda, m.id, m.tur, m.cevap);
+  else if (m.t === 'cevap') oldu = O.cevapVer(oda, m.id, m.tur, m.adim, m.metin);
   else if (m.t === 'oy') oldu = O.oyVer(oda, m.id, m.tur, m.sira);
   if (oldu) yayinla();
   else ag.gonder({ t: 'hal', hal });
@@ -76,7 +75,7 @@ function istek(m) {
 }
 
 function kurucuyaGelenBenden(m) {
-  if (m.t === 'cevap') O.cevapVer(oda, ben, m.tur, m.cevap);
+  if (m.t === 'cevap') O.cevapVer(oda, ben, m.tur, m.adim, m.metin);
   if (m.t === 'oy') O.oyVer(oda, ben, m.tur, m.sira);
   yayinla();
 }
@@ -85,7 +84,7 @@ function onaylandi(m) {
   if (!hal) return false;
   if (m.t === 'katil') return hal.oyuncular.some((o) => o.id === ben);
   if (m.tur !== hal.tur) return true;
-  if (m.t === 'cevap') return hal.asama !== 'yazma' || hal.yazanlar.includes(ben);
+  if (m.t === 'cevap') return hal.asama !== 'yazma' || hal.adim !== m.adim || hal.yazanlar.includes(ben);
   return hal.asama !== 'oylama' || hal.oyVerenler.includes(ben);
 }
 
@@ -139,7 +138,12 @@ async function odayaGir(yeniKod, yeniOda) {
     ciz();
   }
   clearInterval(sayac);
-  sayac = setInterval(nabiz, 2000);
+  sayac = setInterval(nabiz, 1500);
+  // İlk katılım hızlı olsun: odadan yanıt gelene kadar sık sık tanıt.
+  const hizli = setInterval(() => {
+    if (!ag || kurucuMu() || hal?.oyuncular.some((o) => o.id === ben)) return clearInterval(hizli);
+    ag.gonder({ t: 'katil', id: ben, ad });
+  }, 400);
 }
 
 function adresOlustur(k) {
@@ -168,6 +172,11 @@ function ciz() {
   const imza = JSON.stringify([kod, hal && { ...hal, surum: 0 }, sessiz]);
   if (imza === cizim) return;
   cizim = imza;
+  // Başkası yazınca ekranı yeniden kurma: telefonda klavye kapanmasın.
+  if (hal?.asama === 'yazma' && !hal.yazanlar.includes(ben) && !sessiz && $('#cevap')?.dataset.adim === adimAnahtari()) {
+    $('#sayac').textContent = sayacYazisi();
+    return;
+  }
   if (!kod) return ekran.replaceChildren(...girisEkrani());
   if (!hal) return ekran.replaceChildren(...baglaniyor());
   if (!hal.oyuncular.some((o) => o.id === ben)) {
@@ -177,7 +186,7 @@ function ciz() {
   uyeydim = true;
   const parcalar = { lobi, yazma, okuma, oylama, sonuc }[hal.asama]();
   if (sessiz) parcalar.unshift(el('p', { class: 'uyari' }, 'Kurucudan ses yok. Kurucunun sayfayı açık tutması gerekiyor.'));
-  ekran.replaceChildren(...parcalar.flat().filter(Boolean));
+  ekran.replaceChildren(...parcalar.flat(Infinity).filter(Boolean));
 }
 
 function girisEkrani() {
@@ -212,12 +221,12 @@ function girisEkrani() {
   };
 
   return [
-    el('p', { class: 'anlatim' }, 'Herkes gizlice “kim, kimle, nerede…” yazar. Cevaplar karışır, ortaya saçma sapan hikâyeler çıkar.'),
+    el('p', { class: 'anlatim' }, 'Herkes gizlice tek tek yazar: kim, kimle, nerede… Cevaplar karışır, ortaya bambaşka hikâyeler çıkar. 🤣'),
     el('form', { class: 'kart', onsubmit: (e) => { e.preventDefault(); davet ? gir() : kur(); } },
       adKutu,
       davet
         ? [kodKutu, el('button', { class: 'ana' }, 'Odaya katıl'), el('button', { type: 'button', onclick: kur }, 'Yeni oda kur')]
-        : [el('button', { class: 'ana' }, 'Oda kur'), el('div', { class: 'ayrac' }, 'ya da'), kodKutu, el('button', { type: 'button', onclick: gir }, 'Koda katıl')],
+        : [el('button', { class: 'ana' }, 'Oda kur'), el('div', { class: 'ayrac' }, 'ya da'), kodKutu, el('button', { type: 'button', class: 'mavi', onclick: gir }, 'Koda katıl')],
       hata,
     ),
   ];
@@ -240,97 +249,202 @@ function oyuncuListesi(isaret) {
     hal.oyuncular.map((o) =>
       el('li', { class: isaret?.(o) ? 'tamam' : null },
         el('span', {}, o.ad + (o.id === ben ? ' (sen)' : '')),
-        o.puan ? el('b', {}, `${o.puan} puan`) : null,
+        o.puan ? el('b', {}, `${o.puan}★`) : null,
         kurucuMu() && o.id !== ben
-          ? el('button', { class: 'kucuk', 'aria-label': `${o.ad} adlı oyuncuyu çıkar`, onclick: () => { O.cikar(oda, o.id); yayinla(); } }, '✕')
+          ? el('button', { class: 'cikar', 'aria-label': `${o.ad} adlı oyuncuyu çıkar`, onclick: () => { O.cikar(oda, o.id); yayinla(); } }, '✕')
           : null,
       )),
   );
 }
 
+const modBilgisi = (id) => O.MODLAR.find((m) => m.id === id) ?? O.MODLAR[0];
+
+function modSecici() {
+  const dugmeler = O.MODLAR.map((m) =>
+    el('button', {
+      type: 'button', class: 'mod', 'aria-pressed': String(oda.mod === m.id),
+      onclick: () => { oda.mod = m.id; yayinla(); },
+    }, el('span', {}, m.emoji), el('b', {}, m.ad)));
+  const ek = el('input', { type: 'checkbox', id: 'ek', checked: oda.ek, onchange: () => { oda.ek = ek.checked; kaydet(); } });
+  return [
+    el('div', { class: 'modlar' }, dugmeler),
+    el('p', { class: 'soluk' }, modBilgisi(oda.mod).aciklama),
+    el('label', { class: 'secim' }, ek, ' “Kim görmüş, ne demiş?” de olsun'),
+  ];
+}
+
+function baslatDugmesi(yazi) {
+  return el('button', {
+    class: 'ana', disabled: hal.oyuncular.length < 2,
+    onclick: () => { if (O.baslat(oda, { mod: oda.mod, ek: oda.ek })) yayinla(); },
+  }, hal.oyuncular.length < 2 ? 'Arkadaşını bekliyoruz…' : yazi);
+}
+
 function lobi() {
   const baglanti = location.origin + adresOlustur(kod);
   const kopyala = el('button', {
+    class: 'mavi',
     onclick: async () => {
       if (navigator.share) return navigator.share({ title: 'Kim Kimle Nerede', url: baglanti }).catch(() => {});
       await navigator.clipboard.writeText(baglanti);
       kopyala.textContent = 'Kopyalandı ✓';
     },
-  }, 'Davet bağlantısını paylaş');
-  const ek = el('input', { type: 'checkbox', id: 'ek', checked: oda?.ek, onchange: () => { oda.ek = ek.checked; kaydet(); } });
+  }, '📨 Arkadaşlarını çağır');
+  const m = modBilgisi(hal.mod);
   return [
     el('div', { class: 'kart orta' }, el('small', {}, 'Oda kodu'), el('div', { class: 'kod' }, kod), kopyala),
     el('div', { class: 'kart' },
-      el('h2', {}, `Oyuncular (${hal.oyuncular.length})`),
+      el('h2', {}, `Oyuncular · ${hal.oyuncular.length}`),
       oyuncuListesi(),
-      kurucuMu()
-        ? [
-            el('label', { class: 'secim' }, ek, ' “Kim görmüş, ne demiş?” de sorulsun'),
-            el('button', { class: 'ana', disabled: hal.oyuncular.length < 2, onclick: () => { if (O.baslat(oda, ek.checked)) yayinla(); } },
-              hal.oyuncular.length < 2 ? 'En az 2 kişi lazım' : 'Oyunu başlat'),
-          ]
-        : el('p', {}, 'Kurucunun başlatması bekleniyor…'),
-      el('button', { onclick: ayril }, 'Odadan çık'),
     ),
+    el('div', { class: 'kart' },
+      el('h2', {}, 'Mod'),
+      kurucuMu()
+        ? [modSecici(), baslatDugmesi('Başlat 🚀')]
+        : [el('p', { class: 'orta' }, `${m.emoji} ${m.ad}: ${m.aciklama}`), el('p', { class: 'soluk' }, 'Kurucunun başlatması bekleniyor…')],
+    ),
+    el('button', { class: 'sade', onclick: ayril }, 'Odadan çık'),
   ];
 }
 
-function bekleme() {
-  const yazan = hal.yazanlar.length;
-  return el('div', { class: 'kart' },
-    el('h2', {}, `Yazanlar ${yazan}/${hal.oyuncular.length}`),
-    oyuncuListesi((o) => hal.yazanlar.includes(o.id)),
-    kurucuMu() && yazan >= 2
-      ? el('button', { onclick: () => { if (O.yazmayiBitir(oda)) yayinla(); } }, 'Beklemeden devam et')
-      : null,
-  );
+// ---- Yazma: her adımda tek soru ----
+
+const adimAnahtari = () => `${kod}:${hal.tur}:${hal.adim}`;
+const sayacYazisi = () => `${hal.yazanlar.length}/${hal.oyuncular.length} kişi yazdı`;
+
+/** Yıldırım modunda bu sorunun ne zaman görüldüğü (yenilemede korunur). */
+function baslangic() {
+  const k = 'kknSure:' + adimAnahtari();
+  return Number(sessionStorage.getItem(k)) || (sessionStorage.setItem(k, Date.now()), Date.now());
+}
+
+function gonderCevap(metin) {
+  istek({ t: 'cevap', id: ben, tur: hal.tur, adim: hal.adim, metin });
+}
+
+/** Saniyede birkaç kez: yıldırım modunda sayacı ilerletir, süre bitince geçer. */
+function saat() {
+  if (hal?.asama !== 'yazma' || hal.mod !== 'yildirim' || !hal.oyuncular.some((o) => o.id === ben)) return;
+  const gecen = (Date.now() - baslangic()) / 1000;
+  const kalan = Math.max(0, Math.ceil(O.YILDIRIM_SN - gecen));
+  const gosterge = $('#sure');
+  if (gosterge) gosterge.textContent = `⏱ ${kalan}`;
+  const kutu = $('#cevap');
+  if (kalan === 0 && kutu && O.temizle(kutu.value, O.SINIR.cevap) && !hal.yazanlar.includes(ben)) {
+    gonderCevap(kutu.value);
+  }
+  // Telefonlar arasındaki gecikme için kurucu birkaç saniye fazladan bekler.
+  if (kurucuMu() && gecen > O.YILDIRIM_SN + 2.5 && O.adimiGec(oda)) yayinla();
 }
 
 function yazma() {
-  if (hal.yazanlar.includes(ben)) return [el('p', { class: 'anlatim' }, 'Cevapların gitti. Diğerleri yazıyor…'), bekleme()];
-  // Başkası yazıp ekran yenilenirken kendi yazdıkların korunur.
-  const taslakAnahtari = `kknTaslak:${kod}:${hal.tur}`;
-  const taslak = JSON.parse(sessionStorage.getItem(taslakAnahtari) || '{}');
-  const sakla = () => sessionStorage.setItem(taslakAnahtari, JSON.stringify(taslak));
-  const odakta = document.activeElement?.name;
-  const alanlar = O.sorular(hal.ek).map((s) => {
-    const kutu = el('input', {
-      name: s.id, maxlength: O.SINIR.cevap, required: true, placeholder: 'örn. ' + s.ornek, value: taslak[s.id] || '', autocomplete: 'off',
-      oninput: () => { taslak[s.id] = kutu.value; sakla(); },
-    });
-    const zar = el('button', {
-      type: 'button', class: 'kucuk', 'aria-label': `${s.soru} için rastgele doldur`,
-      onclick: () => {
-        const liste = HAZIR[s.id].filter((x) => x !== kutu.value);
-        kutu.value = taslak[s.id] = liste[Math.floor(Math.random() * liste.length)];
-        sakla();
-      },
-    }, '🎲');
-    return el('label', {}, el('span', {}, s.soru), el('div', { class: 'satir' }, kutu, zar));
-  });
-  const form = el('form', {
-    class: 'kart',
-    onsubmit: (e) => {
-      e.preventDefault();
-      const cevap = Object.fromEntries(new FormData(form));
-      if (O.sorular(hal.ek).every((s) => O.temizle(cevap[s.id], O.SINIR.cevap))) istek({ t: 'cevap', id: ben, tur: hal.tur, cevap });
-    },
-  }, el('h2', {}, `${hal.tur}. tur — kimse görmeden yaz`), alanlar, el('button', { class: 'ana' }, 'Gönder'));
-  if (odakta) queueMicrotask(() => form.elements[odakta]?.focus());
-  return [form, el('p', { class: 'anlatim' }, `Yazanlar ${hal.yazanlar.length}/${hal.oyuncular.length}`),
-    kurucuMu() && hal.yazanlar.length >= 2
-      ? el('button', { onclick: () => { if (O.yazmayiBitir(oda)) yayinla(); } }, 'Beklemeden devam et')
-      : null];
+  const liste = O.sorular(hal.ek);
+  const s = liste[hal.adim];
+  const yazdim = hal.yazanlar.includes(ben);
+  if (hal.mod === 'yildirim') baslangic();
+  const ust = el('div', { class: 'ust' },
+    el('div', { class: 'noktalar', 'aria-label': `Soru ${hal.adim + 1}/${liste.length}` },
+      liste.map((_, i) => el('i', { class: i < hal.adim ? 'bitti' : i === hal.adim ? 'simdi' : null }))),
+    hal.harf ? el('span', { class: 'rozet' }, `Harf: ${hal.harf}`) : null,
+    hal.mod === 'yildirim' ? el('span', { class: 'rozet', id: 'sure' }, `⏱ ${O.YILDIRIM_SN}`) : null,
+  );
+
+  let govde;
+  if (yazdim) {
+    govde = el('div', { class: 'bekle' }, el('p', {}, '✅ Gitti! Diğerleri yazıyor…'), oyuncuListesi((o) => hal.yazanlar.includes(o.id)));
+  } else if (hal.mod === 'sans') {
+    govde = el('div', { class: 'secenekler' }, kartlar(s).map((k) => el('button', { onclick: () => gonderCevap(k) }, O.ekle(s.id, k))));
+  } else {
+    govde = yazmaFormu(s);
+  }
+
+  return [
+    ust,
+    el('div', { class: 'soru', style: `--renk:${s.renk}` },
+      el('div', { class: 'emoji' }, s.emoji),
+      el('h2', {}, s.soru),
+      el('p', {}, s.ipucu),
+      govde),
+    el('p', { class: 'soluk', id: 'sayac' }, sayacYazisi()),
+    kurucuMu() && yazdim
+      ? el('button', { class: 'sade', onclick: () => { if (O.adimiGec(oda)) yayinla(); } }, 'Bekleme, devam et')
+      : null,
+  ];
 }
 
+/** Kart modunda bu soruya çekilen üç kart (ekran yenilense de aynı kalır). */
+function kartlar(s) {
+  const k = 'kknKart:' + adimAnahtari();
+  const eski = sessionStorage.getItem(k);
+  if (eski) return JSON.parse(eski);
+  const uc = new Set();
+  while (uc.size < 3) uc.add(O.rastgeleCevap(s.id));
+  sessionStorage.setItem(k, JSON.stringify([...uc]));
+  return [...uc];
+}
+
+function yazmaFormu(s) {
+  const k = 'kknTaslak:' + adimAnahtari();
+  const onizleme = el('p', { class: 'onizleme' });
+  const hata = el('p', { class: 'hata', role: 'alert' });
+  const kutu = el('input', {
+    id: 'cevap', 'data-adim': adimAnahtari(), maxlength: O.SINIR.cevap, autocomplete: 'off', autocapitalize: 'off', enterkeyhint: 'send',
+    placeholder: hal.harf ? `${hal.harf} ile başlayan…` : 'örn. ' + s.ornek,
+    value: sessionStorage.getItem(k) || '',
+    'aria-label': s.soru,
+    oninput: () => yaz(kutu.value),
+  });
+  function yaz(deger) {
+    kutu.value = deger;
+    sessionStorage.setItem(k, deger);
+    hata.textContent = '';
+    const temiz = O.temizle(deger, O.SINIR.cevap);
+    const ekli = temiz && O.ekle(s.id, temiz);
+    onizleme.textContent = ekli && ekli !== temiz ? `Hikâyede: “${ekli}”` : '';
+  }
+  yaz(kutu.value);
+  const zar = el('button', {
+    type: 'button', class: 'zar', 'aria-label': 'Rastgele doldur',
+    onclick: () => yaz(O.rastgeleCevap(s.id, hal.harf)),
+  }, '🎲');
+  const form = el('form', {
+    onsubmit: (e) => {
+      e.preventDefault();
+      const temiz = O.temizle(kutu.value, O.SINIR.cevap);
+      if (!temiz) return;
+      if (!O.harfUyar(temiz, hal.harf)) {
+        hata.textContent = `${hal.harf} harfiyle başlamalı!`;
+        return;
+      }
+      gonderCevap(temiz);
+    },
+  }, el('div', { class: 'satir' }, kutu, hal.harf ? null : zar), onizleme, hata, el('button', { class: 'ana' }, 'Gönder'));
+  // Aynı soruda ekran yenilenirse ya da yeni soru gelirse imleç kutuda olsun.
+  queueMicrotask(() => kutu.focus({ preventScroll: true }));
+  return form;
+}
+
+// ---- Hikâyeler ----
+
 function cumle(c, yazanGoster = false) {
+  const liste = O.sorular(true);
   return el('p', { class: 'cumle' },
-    c.map((p, i) =>
-      el('span', { class: `parca p-${p.id}`, style: `--sira:${i}`, title: yazanGoster ? adi(p.yazan) : null },
-        p.on ? el('em', {}, p.on + ' ') : null,
-        i === 0 ? p.metin.charAt(0).toLocaleUpperCase('tr') + p.metin.slice(1) : p.metin,
-        yazanGoster ? el('small', {}, adi(p.yazan)) : null,
-        ' ')),
+    c.map((p, i) => {
+      const metin = i === 0 ? p.metin.charAt(0).toLocaleUpperCase('tr') + p.metin.slice(1) : p.metin;
+      return el('span', { class: 'parca', style: `--renk:${liste.find((s) => s.id === p.id).renk}`, title: yazanGoster ? adi(p.yazan) : null },
+        p.on ? `${p.on} ` : null, metin);
+    }).flatMap((x) => [x, ' ']),
+  );
+}
+
+/** Açılan hikâye: her parça, hangi sorunun cevabı olduğuyla tek tek belirir. */
+function sahne(c) {
+  const liste = O.sorular(true);
+  return el('ol', { class: 'sahne' },
+    c.map((p, i) => {
+      const s = liste.find((x) => x.id === p.id);
+      return el('li', { style: `--renk:${s.renk};--sira:${i}` }, el('small', {}, `${s.emoji} ${s.soru}`), el('span', {}, p.metin));
+    }),
   );
 }
 
@@ -339,10 +453,10 @@ function okuma() {
   const son = n === hal.toplam;
   return [
     el('h2', {}, `Hikâye ${n}/${hal.toplam}`),
-    el('div', { class: 'kart hikaye' }, cumle(hal.cumleler[n - 1])),
+    sahne(hal.cumleler[n - 1]),
     kurucuMu()
-      ? el('button', { class: 'ana', onclick: () => { O.sonraki(oda); yayinla(); } }, son ? 'Oylamaya geç' : 'Sıradaki hikâye')
-      : el('p', { class: 'anlatim' }, 'Kurucu sıradakine geçecek.'),
+      ? el('button', { class: 'ana', onclick: () => { O.sonraki(oda); yayinla(); } }, son ? 'Oylamaya geç 🗳️' : 'Sıradaki hikâye ➡️')
+      : el('p', { class: 'soluk' }, 'Kurucu sıradakine geçecek.'),
   ];
 }
 
@@ -352,7 +466,7 @@ function oylama() {
     el('h2', {}, oyladim ? `Oylar ${hal.oyVerenler.length}/${hal.oyuncular.length}` : 'En komiği hangisi?'),
     hal.cumleler.map((c, i) =>
       el('button', { class: 'kart secenek', disabled: oyladim, onclick: () => istek({ t: 'oy', id: ben, tur: hal.tur, sira: i }) }, cumle(c))),
-    kurucuMu() ? el('button', { onclick: () => { O.oylamayiBitir(oda); yayinla(); } }, 'Oylamayı bitir') : null,
+    kurucuMu() ? el('button', { class: 'sade', onclick: () => { O.oylamayiBitir(oda); yayinla(); } }, 'Oylamayı bitir') : null,
   ];
 }
 
@@ -362,19 +476,22 @@ function sonuc() {
     el('h2', {}, 'Turun hikâyeleri'),
     sirali.map(({ c, oy }) =>
       el('div', { class: 'kart' + (oy > 0 && oy === sirali[0].oy ? ' kazanan' : '') },
-        cumle(c, true), el('small', {}, `${oy} oy`),
-        el('button', { class: 'kucuk', onclick: (e) => { navigator.clipboard.writeText(O.duzYazi(c)); e.target.textContent = '✓'; } }, 'Kopyala'))),
+        cumle(c, true),
+        el('div', { class: 'alt' },
+          el('b', {}, `${oy} oy`),
+          el('button', { class: 'cikar', onclick: (e) => { navigator.clipboard.writeText(O.duzYazi(c)); e.target.textContent = 'Kopyalandı ✓'; } }, 'Kopyala')))),
+    el('div', { class: 'kart' }, el('h2', {}, 'Puan durumu'), oyuncuListesi()),
     el('div', { class: 'kart' },
-      el('h2', {}, 'Puan durumu'),
-      oyuncuListesi(),
       kurucuMu()
-        ? el('button', { class: 'ana', onclick: () => { if (O.baslat(oda, oda.ek)) yayinla(); } }, 'Yeni tur')
-        : el('p', {}, 'Yeni turu kurucu başlatacak.'),
-      el('button', { onclick: ayril }, 'Odadan çık')),
+        ? [modSecici(), baslatDugmesi('Yeni tur 🔁')]
+        : el('p', { class: 'soluk' }, 'Yeni turu kurucu başlatacak.')),
+    el('button', { class: 'sade', onclick: ayril }, 'Odadan çık'),
   ];
 }
 
 // ---- Açılış ----
+
+setInterval(saat, 300);
 
 // Paylaşmak için başka uygulamaya geçip dönünce bağlantıyı baştan kur.
 let gizlendi = 0;

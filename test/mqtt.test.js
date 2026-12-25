@@ -42,6 +42,7 @@ test('sessiz kalan ya da açılamayan bağlantı yenilenir', async (t) => {
   assert.ok(soketler.length >= 2, 'yeni soket açılmalı');
   assert.equal(soketler[0].kapandi, true);
   assert.deepEqual(durumlar.slice(0, 2), [true, false]);
+  // Henüz hazır olmayan bağlantı yenile() ile hemen baştan kurulur.
   const sayi = soketler.length;
   bag.yenile();
   assert.equal(soketler.length, sayi + 1);

@@ -61,12 +61,13 @@ export function yayinCoz({ bayrak, govde }) {
  * kapanmış gibi görünmeden ölebildiği için sessiz kalan soket de yenilenir.
  */
 export function baglan({ adres, konu, mesaj, durum, WS = globalThis.WebSocket, sureler = {} }) {
-  const { nabiz = 10000, sessizlik = 25000, acilis = 8000, bekle = 1500 } = sureler;
+  const { nabiz = 10000, sessizlik = 25000, acilis = 6000, bekle = 500, yoklama = 2000 } = sureler;
   let ws;
   let sayac;
   let bekleme;
   let kapali = false;
   let hazir = false;
+  let sonSes = 0;
 
   function birak() {
     clearInterval(sayac);
@@ -88,7 +89,7 @@ export function baglan({ adres, konu, mesaj, durum, WS = globalThis.WebSocket, s
   function ac() {
     birak();
     let kalan = new Uint8Array(0);
-    let sonSes = Date.now();
+    sonSes = Date.now();
     const basla = sonSes;
     try {
       ws = new WS(adres, 'mqtt');
@@ -132,8 +133,16 @@ export function baglan({ adres, konu, mesaj, durum, WS = globalThis.WebSocket, s
     yayinla(k, veri) {
       if (hazir && ws.readyState === 1) ws.send(yayinPaketi(k, veri));
     },
+    // Sağlam görünen bağlantıyı koparmadan yokla; yanıt gelmezse yenile.
     yenile() {
-      if (!kapali) ac();
+      if (kapali) return;
+      if (!hazir || ws.readyState !== 1) return ac();
+      const simdi = Date.now();
+      const soket = ws;
+      ws.send(PING);
+      setTimeout(() => {
+        if (ws === soket && sonSes < simdi) koptu();
+      }, yoklama);
     },
     kapat() {
       kapali = true;
